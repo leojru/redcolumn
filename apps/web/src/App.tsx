@@ -159,6 +159,7 @@ import { MARKUP_GROUPS, MARKUP_TOOLS, MEASURE_GROUPS, MEASURE_TOOLS, ToolBar, to
 import { Ribbon, ToolbarDisplayMenu } from './components/Ribbon';
 import { ClassicToolbars } from './components/fork/ClassicToolbars';
 import { StatusCommands } from './components/fork/StatusCommands';
+import { keepInsertedLayers } from './fork/importedLayers';
 import { vectorSnapshotOf } from './fork/snapshot';
 import { createVectorPictures, registerStampSources } from './fork/vectorPictures';
 import { REMOVE_FROM_DEVICE, forgetKeptMarkups, idForSeparateCopy, readCurrentFile } from './fork/fileCopies';
@@ -2379,7 +2380,16 @@ export function App() {
         const [first, ...rest] = parts;
         if (!first) return;
         // Each insert lands past the end, so the documents follow each other in order.
-        const combined = rest.length ? await ctl.engine.editPdf(first, rest.map((_, i) => ({ type: 'insert' as const, source: i, at: Number.MAX_SAFE_INTEGER })), rest) : first;
+        let combined = first;
+        if (rest.length) {
+          const ops = rest.map((_, i) => ({ type: 'insert' as const, source: i, at: Number.MAX_SAFE_INTEGER }));
+          // Copies for the layer lists: the engine takes the buffers it is given.
+          const others = rest.map((b) => b.slice(0));
+          const probe = await ctl.engine.open(first.slice(0));
+          const firstCount = probe.pages.length;
+          void probe.close();
+          combined = await keepInsertedLayers(await ctl.engine.editPdf(first, ops, rest), firstCount, ops, others);
+        }
         await openCreated(name, combined);
       } catch (err) {
         setError(msg('Combine failed: {value}', { value: err instanceof Error ? err.message : String(err) }));
@@ -2753,7 +2763,8 @@ export function App() {
           insertCounts.push(probe.pages.length);
           void probe.close();
         }
-        const edited = await ctl.engine.editPdf(await readFile(cur.file.hash), ops, inserts);
+        const others = inserts.map((b) => b.slice(0));
+        const edited = await keepInsertedLayers(await ctl.engine.editPdf(await readFile(cur.file.hash), ops, inserts), oldSizes.length, ops, others);
         const plan = planPageOps(oldSizes.length, ops, insertCounts);
         await swapDocument(
           cur,
