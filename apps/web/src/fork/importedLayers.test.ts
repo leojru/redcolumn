@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PDFDocument, PDFHexString, PDFName } from 'pdf-lib';
 import { layersOnPages, readLayers } from '../documents/layers.ts';
-import { insertedPages, keepInsertedLayers } from './importedLayers.ts';
+import { appendPages, replacePages, splitPdf, splitPdfBySize } from '../documents/pageTools.ts';
+import { reduceFileSize } from '../documents/process.ts';
+import { insertedPages, keepExtractedLayers, keepInsertedLayers } from './importedLayers.ts';
 
 /** A one-page document with a shown layer `a` and a hidden, locked layer `b`. */
 async function sheet(a: string, b: string) {
@@ -47,4 +49,28 @@ test('layers are added to a document that had none', async () => {
 
 test('inserted pages are followed through other page operations', () => {
   assert.deepEqual(insertedPages(2, [{ type: 'insert', source: 0, at: 1 }, { type: 'delete', pages: [0] }], [2]), [{ source: 0, page: 0 }, { source: 0, page: 1 }, null]);
+});
+
+const names = async (bytes: ArrayBuffer | Uint8Array) => (await readLayers(bytes)).map((l) => `${l.name}${l.on ? '' : ' off'}`);
+
+test('page tools that copy pages keep their layers', async () => {
+  const [one, two] = [await sheet('A1', 'B1'), await sheet('A2', 'B2')];
+  const both = await appendPages(one, two, [0]);
+  assert.deepEqual(await names(both), ['A1', 'B1 off', 'A2', 'B2 off']);
+  assert.deepEqual(await names(await replacePages(one, two, [0], [0])), ['A1', 'B1 off', 'A2', 'B2 off']);
+  const [first, second] = await splitPdf(both, [[0], [1]]);
+  assert.deepEqual(await names(first!), ['A1', 'B1 off']);
+  assert.deepEqual(await names(second!), ['A2', 'B2 off']);
+  const bySize = await splitPdfBySize(both, 1e7);
+  assert.deepEqual(await names(bySize.parts[0]!), ['A1', 'B1 off', 'A2', 'B2 off']);
+  assert.deepEqual(await names((await reduceFileSize(both)).bytes), ['A1', 'B1 off', 'A2', 'B2 off']);
+});
+
+test('extracted pages keep their layers, once even if the list came along', async () => {
+  const one = await sheet('A', 'B');
+  const copy = await PDFDocument.create();
+  for (const p of await copy.copyPages(await PDFDocument.load(one), [0])) copy.addPage(p);
+  const bare = (await copy.save()).slice().buffer as ArrayBuffer;
+  assert.deepEqual(await names(await keepExtractedLayers(one, bare, [0])), ['A', 'B off']);
+  assert.deepEqual(await names(await keepExtractedLayers(one, one.slice(0), [0])), ['A', 'B off']);
 });
