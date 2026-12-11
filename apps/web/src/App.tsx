@@ -8879,8 +8879,8 @@ export function App() {
         onForward={goForward}
         canBack={canGoBack}
         canForward={canGoForward}
-        // Fork change: in the classic status bar, zoom and scale stay longest (the page size goes to the ⌃ menu first).
-        {...(ws.classicLayout ? { foldOrder: ['history', 'layout', 'fit', 'ends', 'sheet', 'size', 'zoom', 'scale'] as const } : {})}
+        // Fork change: in the classic status bar, first and last page stay longest, then scale and zoom (the page size goes to the ⌃ menu before them).
+        {...(ws.classicLayout ? { foldOrder: ['history', 'layout', 'fit', 'sheet', 'size', 'zoom', 'scale', 'ends'] as const } : {})}
         before={before}
         after={after}
       />
